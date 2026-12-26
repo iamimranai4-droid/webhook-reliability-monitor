@@ -46,9 +46,13 @@ def save_event(pool, values: dict):
 @router.post("/webhooks/{source}", status_code=202)
 async def receive(request: Request, source: str = Path(pattern="^[a-z0-9_-]{1,50}$")):
     settings = get_settings()
-    body = await request.body()
-    if len(body) > MAX_BODY_BYTES:
-        return error(413, "payload too large")
+    # Read piece by piece, so an oversized request is refused early.
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > MAX_BODY_BYTES:
+            return error(413, "payload too large")
+    body = bytes(received)
     secret = settings.secret_for(source)
     if secret is None or not verify_signature(
         secret.get_secret_value(),
