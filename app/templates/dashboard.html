@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webhook Monitor</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  input, button { padding: .4rem; margin-right: .5rem; }
+  .cards { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: .8rem 1.2rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid #ddd; padding: .4rem; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Webhook Monitor</h1>
+<input id="key" type="password" placeholder="API key">
+<input id="actor" placeholder="Your name">
+<select id="status">
+  <option value="">All statuses</option>
+  <option>DEAD_LETTER</option><option>RETRY_SCHEDULED</option>
+  <option>SUCCEEDED</option><option>PROCESSING</option><option>RECEIVED</option>
+</select>
+<p id="message">Enter the API key.</p>
+<div class="cards" id="cards"></div>
+<table>
+  <thead><tr><th>Event</th><th>Source</th><th>Status</th><th>Received</th>
+  <th>Attempts</th><th>Replays</th><th>Last error</th><th></th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const headers = { "X-API-Key": $("key").value, ...options.headers };
+  const response = await fetch(path, { ...options, headers });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : response.status);
+  return data;
+}
+
+// textContent never runs HTML, so event data cannot inject scripts.
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+
+async function refresh() {
+  if (!$("key").value) return;
+  try {
+    const counts = await api("/events/summary");
+    const query = $("status").value ? "&status=" + $("status").value : "";
+    const events = await api("/events?limit=50" + query);
+    $("cards").replaceChildren(...Object.entries(counts).map(([name, total]) => {
+      const card = element("div", name + ": " + total);
+      card.className = "card";
+      return card;
+    }));
+    $("rows").replaceChildren(...events.map((e) => {
+      const row = document.createElement("tr");
+      for (const value of [e.event_id, e.source, e.status, e.received_count,
+                           e.attempts, e.replay_count, (e.last_error || "").slice(0, 60)]) {
+        row.append(element("td", value));
+      }
+      const cell = document.createElement("td");
+      if (e.status === "DEAD_LETTER") {
+        const button = element("button", "Replay");
+        button.onclick = () => replay(e);
+        cell.append(button);
+      }
+      row.append(cell);
+      return row;
+    }));
+    $("message").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (error) {
+    $("message").textContent = "Error: " + error.message;
+  }
+}
+
+async function replay(event) {
+  if (!$("actor").value) { alert("Enter your name first."); return; }
+  if (!confirm("Replay " + event.event_id + "?")) return;
+  try {
+    await api("/events/" + event.id + "/replay", {
+      method: "POST", headers: { "X-Actor": $("actor").value },
+    });
+    await refresh();
+  } catch (error) {
+    alert("Replay failed: " + error.message);
+  }
+}
+
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

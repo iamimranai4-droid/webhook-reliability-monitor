@@ -1,0 +1,105 @@
+{
+  "name": "Dead letter alert",
+  "nodes": [
+    {
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get dead letters",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:8000/events?status=DEAD_LETTER&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      }
+    },
+    {
+      "name": "Only new ones",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const data = $getWorkflowStaticData('global'); const seen = { ...(data.seen || {}) }; const fresh = $input.all().filter(i => i.json.id && !seen[i.json.id + ':' + i.json.attempts]); for (const i of fresh) seen[i.json.id + ':' + i.json.attempts] = true; data.seen = seen; return fresh;"
+      }
+    },
+    {
+      "name": "Email alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "monitor@example.com",
+        "toEmail": "operator@example.com",
+        "subject": "=Dead letter: {{ $json.event_id }}",
+        "emailFormat": "text",
+        "text": "=Event {{ $json.event_id }} from {{ $json.source }} failed after {{ $json.attempts }} attempts.\nError: {{ $json.last_error }}\n\nReplay it from http://127.0.0.1:8000",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Get dead letters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get dead letters": {
+      "main": [
+        [
+          {
+            "node": "Only new ones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only new ones": {
+      "main": [
+        [
+          {
+            "node": "Email alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
