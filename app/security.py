@@ -19,7 +19,7 @@ def verify_signature(
         return False
     try:
         age = abs(time.time() - int(timestamp))
-    except ValueError:
+    except (ValueError, OverflowError):
         return False
     if age > tolerance_seconds:
         return False

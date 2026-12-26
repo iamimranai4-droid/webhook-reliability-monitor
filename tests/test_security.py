@@ -27,3 +27,7 @@ def test_old_timestamp_is_rejected():
 
 def test_missing_headers_are_rejected():
     assert not check(None, None)
+
+
+def test_huge_timestamp_is_rejected_without_crashing():
+    assert not check("9" * 400, "x")

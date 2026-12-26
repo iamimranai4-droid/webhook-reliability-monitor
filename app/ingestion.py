@@ -49,8 +49,9 @@ async def receive(request: Request, source: str = Path(pattern="^[a-z0-9_-]{1,50
     body = await request.body()
     if len(body) > MAX_BODY_BYTES:
         return error(413, "payload too large")
-    if not verify_signature(
-        settings.webhook_secret_store.get_secret_value(),
+    secret = settings.secret_for(source)
+    if secret is None or not verify_signature(
+        secret.get_secret_value(),
         request.headers.get("X-Webhook-Timestamp"),
         request.headers.get("X-Webhook-Signature"),
         body,

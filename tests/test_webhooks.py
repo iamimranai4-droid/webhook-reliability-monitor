@@ -108,3 +108,11 @@ def test_stale_worker_cannot_overwrite_after_lease_expires(client, db):
     assert event_row(db)["status"] == "PROCESSING"
     finish(db, new, 200, "new-tx", None, None)
     assert event_row(db)["downstream_tx_id"] == "new-tx"
+
+
+def test_unknown_source_is_rejected_even_with_a_valid_signature(client, db):
+    body = b'{"event_id": "evt_1", "event_type": "t", "data": {}}'
+    now = str(int(time.time()))
+    headers = {"X-Webhook-Timestamp": now, "X-Webhook-Signature": sign(SECRET, now, body)}
+    assert client.post("/webhooks/other", content=body, headers=headers).status_code == 401
+    assert event_row(db) is None
