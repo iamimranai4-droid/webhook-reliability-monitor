@@ -29,7 +29,7 @@
         0
       ],
       "parameters": {
-        "url": "http://host.docker.internal:8000/events?status=DEAD_LETTER&limit=100",
+        "url": "http://host.docker.internal:8000/events/dead-letters",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {}

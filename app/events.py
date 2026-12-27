@@ -1,3 +1,4 @@
+
 import hmac
 from uuid import UUID
 
@@ -72,3 +73,14 @@ def summary(request: Request):
     with request.app.state.pool.connection() as conn:
         rows = conn.execute("SELECT status, count(*) FROM webhook_events GROUP BY status")
         return dict(rows.fetchall())
+
+
+@router.get("/dead-letters")
+def dead_letters(request: Request):
+    """All dead letters for alerting, without the page limit of the list."""
+    with request.app.state.pool.connection() as conn:
+        cursor = conn.cursor(row_factory=dict_row)
+        return cursor.execute(
+            "SELECT id, source, event_id, attempts, last_error "
+            "FROM webhook_events WHERE status = 'DEAD_LETTER' ORDER BY created_at"
+        ).fetchall()
