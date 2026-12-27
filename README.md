@@ -12,30 +12,32 @@ background and recovers from failures. It uses a mock downstream service.
 - Attempt history, dashboard and n8n email alerts
 
 ## Setup (Windows cmd)
-    python -m venv .venv
-    .venv\Scripts\activate
-    pip install -r requirements.txt
     copy .env.example .env
-    docker compose up -d --build --wait
+    docker compose up -d --build
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\001_init.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\002_attempt_history.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\003_operators.sql
+    python -m venv .venv
+    .venv\Scripts\activate
+    pip install -r requirements.txt
     python add_operator.py yourname operator
     python add_operator.py n8n viewer
 
-Each key is shown once. Keep it outside this folder.
+Run the three SQL files once. Each key is shown once, so keep it outside
+this folder.
 
-## Run (two windows)
-    uvicorn app.main:app --reload
-    python -m app.worker
-
-Dashboard: http://127.0.0.1:8000 (use your own key)
-Send a test event: `python send.py evt_1 1`
+## Use
+- Dashboard: http://127.0.0.1:8000 (use your own key)
+- Send a test event: `python send.py evt_1 1`
+- Worker logs: `docker compose logs worker --tail 20`
+- After changing code: `docker compose up -d --build`
 
 ## Crash demo
-With the worker stopped: `python send.py evt_crash 1`, then `python crash_demo.py`.
-Wait 60 seconds and start the worker. The mock service returns the same
-transaction ID, so the job is not repeated.
+    docker compose stop worker
+    python send.py evt_crash 1
+    python crash_demo.py
+Wait 60 seconds, then run `docker compose start worker`. The mock service
+returns the same transaction ID, so the job is not repeated.
 
 ## n8n alerts
 Open http://localhost:5679, import `workflows/dlq_alert.json`, add the
@@ -55,6 +57,5 @@ Tests expect the database password `devpass123`.
 - Not production ready and not exactly-once
 - API keys do not expire
 - No event ordering, payload retention policy or metrics
-- The app and worker run outside Docker
 
 Built with AI assistance.
