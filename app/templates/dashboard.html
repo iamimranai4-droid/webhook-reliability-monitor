@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -15,8 +16,7 @@
 </head>
 <body>
 <h1>Webhook Monitor</h1>
-<input id="key" type="password" placeholder="API key">
-<input id="actor" placeholder="Your name">
+<input id="key" type="password" placeholder="Your API key">
 <select id="status">
   <option value="">All statuses</option>
   <option>DEAD_LETTER</option><option>RETRY_SCHEDULED</option>
@@ -114,15 +114,14 @@ async function showHistory(event) {
 $("history-close").onclick = () => { $("history").hidden = true; };
 
 async function replay(event) {
-  if (!$("actor").value) { alert("Enter your name first."); return; }
-  if (!confirm("Replay " + event.event_id + "?")) return;
+  const reason = prompt("Why are you replaying " + event.event_id + "?");
+  if (reason === null) return;
   try {
-    await api("/events/" + event.id + "/replay", {
-      method: "POST", headers: { "X-Actor": $("actor").value },
-    });
+    const url = "/events/" + event.id + "/replay?reason=" + encodeURIComponent(reason);
+    await api(url, { method: "POST" });
     await refresh();
   } catch (error) {
-    alert("Replay failed: " + error.message);
+    alert("Replay failed: " + error.message + " (the reason needs at least 3 characters)");
   }
 }
 

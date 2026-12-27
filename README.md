@@ -8,7 +8,8 @@ background and recovers from failures. It uses a mock downstream service.
 - HMAC-signed intake from listed sources, with duplicate detection
 - Worker with retries, dead-letter state and lease recovery
 - Idempotency keys so the mock service does not repeat a job
-- Attempt history, audited replay, dashboard and n8n email alerts
+- Operator accounts (viewer or operator) with audited replay
+- Attempt history, dashboard and n8n email alerts
 
 ## Setup (Windows cmd)
     python -m venv .venv
@@ -18,12 +19,17 @@ background and recovers from failures. It uses a mock downstream service.
     docker compose up -d --build --wait
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\001_init.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\002_attempt_history.sql
+    docker compose exec -T db psql -U webhook -d webhook_monitor < sql\003_operators.sql
+    python add_operator.py yourname operator
+    python add_operator.py n8n viewer
+
+Each key is shown once. Keep it outside this folder.
 
 ## Run (two windows)
     uvicorn app.main:app --reload
     python -m app.worker
 
-Dashboard: http://127.0.0.1:8000 (key: ADMIN_API_KEY)
+Dashboard: http://127.0.0.1:8000 (use your own key)
 Send a test event: `python send.py evt_1 1`
 
 ## Crash demo
@@ -33,20 +39,21 @@ transaction ID, so the job is not repeated.
 
 ## n8n alerts
 Open http://localhost:5679, import `workflows/dlq_alert.json`, add the
-header (X-API-Key) and SMTP (mailpit:1025) credentials, then publish.
-Emails appear at http://localhost:8027.
+header (X-API-Key: the n8n viewer key) and SMTP (mailpit:1025) credentials,
+then publish. Emails appear at http://localhost:8027.
 
 ## Tests
     docker compose exec db createdb -U webhook webhook_monitor_test
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\001_init.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\002_attempt_history.sql
+    docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\003_operators.sql
     python -m pytest -q
 
 Tests expect the database password `devpass123`.
 
 ## Limitations
 - Not production ready and not exactly-once
-- One shared admin key; the actor name is self-reported
+- API keys do not expire
 - No event ordering, payload retention policy or metrics
 - The app and worker run outside Docker
 

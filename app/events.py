@@ -1,20 +1,30 @@
 
-import hmac
+import hashlib
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from psycopg.rows import dict_row
 
-from app.config import get_settings
 
-
-def require_api_key(x_api_key: str = Header(default="")):
-    expected = get_settings().admin_api_key.get_secret_value()
-    if not hmac.compare_digest(x_api_key.encode(), expected.encode()):
+def require_api_key(request: Request, x_api_key: str = Header(default="")) -> dict:
+    """Finds the account that owns this key. Only key hashes are stored."""
+    key_hash = hashlib.sha256(x_api_key.encode()).hexdigest()
+    with request.app.state.pool.connection() as conn:
+        row = conn.execute(
+            "SELECT username, role FROM operators WHERE key_hash = %s", (key_hash,)
+        ).fetchone()
+    if row is None:
         raise HTTPException(status_code=401, detail="invalid API key")
+    return {"username": row[0], "role": row[1]}
 
 
-# Every route in this router needs the key.
+def require_operator(user: dict = Depends(require_api_key)) -> dict:
+    if user["role"] != "operator":
+        raise HTTPException(status_code=403, detail="only operators can replay")
+    return user
+
+
+# Every route in this router needs a valid key.
 router = APIRouter(prefix="/events", dependencies=[Depends(require_api_key)])
 
 LIST = """
@@ -47,8 +57,8 @@ def list_events(
 def replay(
     request: Request,
     id: UUID,
-    reason: str | None = Query(None, max_length=500),
-    x_actor: str = Header(min_length=1, max_length=100),
+    reason: str = Query(min_length=3, max_length=500),
+    user: dict = Depends(require_operator),
 ):
     # One transaction: the audit record and the re-queue happen together or not at all.
     with request.app.state.pool.connection() as conn:
@@ -62,7 +72,7 @@ def replay(
         conn.execute(
             "INSERT INTO replay_audit (event_id, previous_status, actor, reason) "
             "VALUES (%s, %s, %s, %s)",
-            (id, row[0], x_actor, reason),
+            (id, row[0], user["username"], reason),
         )
         conn.execute(REQUEUE, (id,))
     return {"status": "RETRY_SCHEDULED"}

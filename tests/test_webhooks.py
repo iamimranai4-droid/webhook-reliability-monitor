@@ -1,3 +1,5 @@
+
+import hashlib
 import json
 import time
 
@@ -14,7 +16,8 @@ from app.worker import claim, finish
 # A separate database, so tests never touch your real events.
 TEST_DB = "postgresql://webhook:devpass123@127.0.0.1:5440/webhook_monitor_test"
 SECRET = "test-secret-test-secret-test-secret"
-ADMIN = {"X-API-Key": "test-admin-key-12345", "X-Actor": "tester"}
+ADMIN = {"X-API-Key": "test-operator-key"}
+VIEWER = {"X-API-Key": "test-viewer-key"}
 
 
 def connect():
@@ -24,7 +27,13 @@ def connect():
 @pytest.fixture
 def db():
     with connect() as conn:
-        conn.execute("TRUNCATE replay_audit, delivery_attempts, webhook_events")
+        conn.execute("TRUNCATE replay_audit, delivery_attempts, webhook_events, operators")
+        for name, role, headers in (("alice", "operator", ADMIN), ("bob", "viewer", VIEWER)):
+            key_hash = hashlib.sha256(headers["X-API-Key"].encode()).hexdigest()
+            conn.execute(
+                "INSERT INTO operators (username, key_hash, role) VALUES (%s, %s, %s)",
+                (name, key_hash, role),
+            )
         yield conn
 
 
@@ -32,7 +41,6 @@ def db():
 def client(db, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", TEST_DB)
     monkeypatch.setenv("WEBHOOK_SECRET_STORE", SECRET)
-    monkeypatch.setenv("ADMIN_API_KEY", ADMIN["X-API-Key"])
     get_settings.cache_clear()
     with TestClient(app) as test_client:
         yield test_client
@@ -51,6 +59,12 @@ def send(client, event_id="evt_1", signature=None):
 
 def event_row(db):
     return db.execute("SELECT * FROM webhook_events").fetchone()
+
+
+def dead_letter(client, db):
+    send(client)
+    finish(db, claim(db), 422, None, "HTTP 422", None)
+    return f"/events/{event_row(db)['id']}/replay"
 
 
 def test_bad_signature_is_rejected_and_not_stored(client, db):
@@ -86,17 +100,35 @@ def test_outage_reaches_dead_letter_and_replay_recovers(client, db):
     event = event_row(db)
     assert event["status"] == "DEAD_LETTER"
 
-    url = f"/events/{event['id']}/replay"
+    url = f"/events/{event['id']}/replay?reason=service+restored"
     assert client.post(url, headers=ADMIN).status_code == 200
     finish(db, claim(db), 200, "tx-1", None, None)
     event = event_row(db)
     assert (event["status"], event["attempts"], event["replay_count"]) == ("SUCCEEDED", 6, 1)
 
 
+def test_replay_records_the_account_name(client, db):
+    url = dead_letter(client, db)
+    client.post(url + "?reason=fixed+data", headers=ADMIN)
+    audit = db.execute("SELECT actor, reason FROM replay_audit").fetchone()
+    assert (audit["actor"], audit["reason"]) == ("alice", "fixed data")
+
+
 def test_replay_needs_the_api_key(client, db):
-    send(client)
-    url = f"/events/{event_row(db)['id']}/replay"
-    assert client.post(url, headers={"X-Actor": "x"}).status_code == 401
+    url = dead_letter(client, db)
+    assert client.post(url + "?reason=test").status_code == 401
+
+
+def test_viewer_can_look_but_not_replay(client, db):
+    url = dead_letter(client, db)
+    assert client.get("/events", headers=VIEWER).status_code == 200
+    assert client.post(url + "?reason=test", headers=VIEWER).status_code == 403
+    assert event_row(db)["status"] == "DEAD_LETTER"
+
+
+def test_replay_needs_a_reason(client, db):
+    url = dead_letter(client, db)
+    assert client.post(url, headers=ADMIN).status_code == 422
 
 
 def test_stale_worker_cannot_overwrite_after_lease_expires(client, db):
