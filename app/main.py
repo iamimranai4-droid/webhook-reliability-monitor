@@ -1,11 +1,15 @@
+
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.config import get_settings
 from app.db import create_pool
-from app.ingestion import router
+from app.events import router as events_router
+from app.ingestion import router as ingestion_router
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -19,8 +23,20 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Webhook Reliability Monitor", lifespan=lifespan)
+app.include_router(ingestion_router)
+app.include_router(events_router)
 
-app.include_router(router)
+
+@app.exception_handler(psycopg.OperationalError)
+def database_unavailable(request: Request, exc: psycopg.OperationalError):
+    return JSONResponse(status_code=503, content={"detail": "database unavailable"})
+
+
+@app.get("/")
+def dashboard():
+    return FileResponse("app/templates/dashboard.html")
+
+
 @app.get("/healthz")
 def healthz():
     return {"status": "ok"}
@@ -34,11 +50,3 @@ def readyz(request: Request):
     except Exception:
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ready"}
-from app.events import router as events_router
-app.include_router(events_router)
-from fastapi.responses import FileResponse
-
-
-@app.get("/")
-def dashboard():
-    return FileResponse("app/templates/dashboard.html")
