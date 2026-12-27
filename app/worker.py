@@ -30,8 +30,9 @@ RETURNING *
 """
 
 RECORD = """
-INSERT INTO delivery_attempts (event_id, attempt_number, outcome, http_status, error_message)
-VALUES (%s, %s, %s, %s, %s)
+INSERT INTO delivery_attempts
+    (event_id, attempt_number, lease_token, outcome, http_status, error_message, duration_ms)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 """
 
 # The lease_token condition stops an old worker from overwriting newer work.
@@ -60,7 +61,9 @@ def claim(conn):
             log.warning("%s: lease expired, now %s", row["event_id"], row["status"])
         event = conn.execute(CLAIM).fetchone()
         if event:
-            conn.execute(RECORD, (event["id"], event["attempts"], "STARTED", None, None))
+            conn.execute(RECORD, (
+                event["id"], event["attempts"], event["lease_token"], "STARTED", None, None, None
+            ))
     return event
 
 
@@ -83,7 +86,7 @@ def deliver(client, event):
     return status, None, f"HTTP {status}", response.headers.get("Retry-After")
 
 
-def finish(conn, event, status, tx_id, error, retry_after):
+def finish(conn, event, status, tx_id, error, retry_after, duration_ms=None):
     delay = None
     tries = event["attempts"] - event["attempts_at_replay"]
     if error is None:
@@ -96,7 +99,10 @@ def finish(conn, event, status, tx_id, error, retry_after):
 
     with conn.transaction():
         outcome = "SUCCESS" if error is None else "FAILED"
-        conn.execute(RECORD, (event["id"], event["attempts"], outcome, status, error))
+        conn.execute(RECORD, (
+            event["id"], event["attempts"], event["lease_token"], outcome, status, error,
+            duration_ms,
+        ))
         updated = conn.execute(FINISH, {
             "status": new_status, "tx_id": tx_id, "error": error, "delay": delay,
             "id": event["id"], "token": event["lease_token"],
@@ -119,7 +125,10 @@ def main():
                     while True:
                         event = claim(conn)
                         if event:
-                            finish(conn, event, *deliver(client, event))
+                            started = time.monotonic()
+                            result = deliver(client, event)
+                            duration_ms = round((time.monotonic() - started) * 1000)
+                            finish(conn, event, *result, duration_ms=duration_ms)
                         else:
                             time.sleep(1)
             except psycopg.OperationalError:

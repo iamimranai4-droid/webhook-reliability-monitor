@@ -1,4 +1,3 @@
-
 from contextlib import asynccontextmanager
 
 import psycopg
@@ -8,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from app.config import get_settings
 from app.db import create_pool
 from app.events import router as events_router
+from app.history import router as history_router
 from app.ingestion import router as ingestion_router
 
 
@@ -25,6 +25,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Webhook Reliability Monitor", lifespan=lifespan)
 app.include_router(ingestion_router)
 app.include_router(events_router)
+# Must come after events_router, so /events/summary is not read as an id.
+app.include_router(history_router)
 
 
 @app.exception_handler(psycopg.OperationalError)

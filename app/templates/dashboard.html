@@ -24,6 +24,15 @@
 </select>
 <p id="message">Enter the API key.</p>
 <div class="cards" id="cards"></div>
+<section id="history" hidden>
+  <h2 id="history-title"></h2>
+  <table>
+    <thead><tr><th>Time</th><th>Attempt</th><th>Outcome</th><th>HTTP</th>
+    <th>Duration (ms)</th><th>Lease</th><th>Error</th></tr></thead>
+    <tbody id="history-rows"></tbody>
+  </table>
+  <button id="history-close">Close history</button>
+</section>
 <table>
   <thead><tr><th>Event</th><th>Source</th><th>Status</th><th>Received</th>
   <th>Attempts</th><th>Replays</th><th>Last error</th><th></th></tr></thead>
@@ -65,6 +74,9 @@ async function refresh() {
         row.append(element("td", value));
       }
       const cell = document.createElement("td");
+      const details = element("button", "History");
+      details.onclick = () => showHistory(e);
+      cell.append(details);
       if (e.status === "DEAD_LETTER") {
         const button = element("button", "Replay");
         button.onclick = () => replay(e);
@@ -78,6 +90,28 @@ async function refresh() {
     $("message").textContent = "Error: " + error.message;
   }
 }
+
+async function showHistory(event) {
+  try {
+    const attempts = await api("/events/" + event.id + "/attempts");
+    $("history-title").textContent = "History of " + event.event_id;
+    $("history-rows").replaceChildren(...attempts.map((a) => {
+      const row = document.createElement("tr");
+      for (const value of [new Date(a.created_at).toLocaleString(), a.attempt_number, a.outcome,
+                           a.http_status ?? "", a.duration_ms ?? "",
+                           (a.lease_token || "").slice(0, 8), a.error_message || ""]) {
+        row.append(element("td", value));
+      }
+      return row;
+    }));
+    $("history").hidden = false;
+    $("history").scrollIntoView();
+  } catch (error) {
+    alert("Could not load history: " + error.message);
+  }
+}
+
+$("history-close").onclick = () => { $("history").hidden = true; };
 
 async function replay(event) {
   if (!$("actor").value) { alert("Enter your name first."); return; }
