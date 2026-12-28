@@ -1,0 +1,7 @@
+services:
+  watchdog:
+    image: python:3.12-slim
+    command: ["python", "-u", "/watchdog/watchdog.py"]
+    volumes:
+      - ./watchdog:/watchdog:ro
+    restart: unless-stopped
