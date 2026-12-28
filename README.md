@@ -17,12 +17,13 @@ background and recovers from failures. It uses a mock downstream service.
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\001_init.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\002_attempt_history.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\003_operators.sql
+    docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\004_heartbeat.sql
     python -m venv .venv
     .venv\Scripts\activate
     pip install -r requirements.txt
     python add_operator.py yourname operator
     python add_operator.py n8n viewer
-
+    docker compose exec -T db psql -U webhook -d webhook_monitor < sql\004_heartbeat.sql
 Run the three SQL files once. Each key is shown once, so keep it outside
 this folder.
 
@@ -43,7 +44,12 @@ returns the same transaction ID, so the job is not repeated.
 Open http://localhost:5679, import `workflows/dlq_alert.json`, add the
 header (X-API-Key: the n8n viewer key) and SMTP (mailpit:1025) credentials,
 then publish. Emails appear at http://localhost:8027.
-
+## Monitoring
+A watchdog checks n8n, the app and the worker, and alerts by email.
+For phone alerts, subscribe to a secret topic in the ntfy app and set
+NTFY_TOPIC in `.env`. It cannot warn you if the whole PC is off.
+Import `workflows/error_handler.json` and select it as the alert
+workflow's error workflow.
 ## Tests
     docker compose exec db createdb -U webhook webhook_monitor_test
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\001_init.sql
