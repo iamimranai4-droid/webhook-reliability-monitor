@@ -54,6 +54,12 @@ WHERE status = 'PROCESSING' AND locked_until < now()
 RETURNING event_id, status
 """
 
+# "I am alive." If this stops being updated, the worker is stopped or stuck.
+BEAT = """
+INSERT INTO heartbeats (name, last_seen) VALUES ('worker', now())
+ON CONFLICT (name) DO UPDATE SET last_seen = now()
+"""
+
 
 def claim(conn):
     with conn.transaction():
@@ -123,6 +129,7 @@ def main():
             try:
                 with psycopg.connect(url, autocommit=True, row_factory=dict_row) as conn:
                     while True:
+                        conn.execute(BEAT)
                         event = claim(conn)
                         if event:
                             started = time.monotonic()

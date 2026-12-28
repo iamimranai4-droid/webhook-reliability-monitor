@@ -1,11 +1,17 @@
+import os
 import smtplib
 import time
 import urllib.request
 from email.message import EmailMessage
 
-TARGETS = {"n8n": "http://n8n:5678/healthz", "app": "http://app:8000/readyz"}
-CHECK_EVERY = 30  # seconds
-FAILS_BEFORE_ALERT = 3
+TARGETS = {
+    "n8n": "http://n8n:5678/healthz",
+    "app": "http://app:8000/readyz",
+    "worker": "http://app:8000/workerz",
+}
+CHECK_EVERY = 10  # seconds
+FAILS_BEFORE_ALERT = 2
+NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")  # empty = no phone alerts
 
 
 def is_up(url):
@@ -16,12 +22,12 @@ def is_up(url):
         return False
 
 
-def send(subject):
+def send_email(text):
     message = EmailMessage()
     message["From"] = "watchdog@example.com"
     message["To"] = "operator@example.com"
-    message["Subject"] = subject
-    message.set_content(subject)
+    message["Subject"] = text
+    message.set_content(text)
     try:
         with smtplib.SMTP("mailpit", 1025, timeout=10) as smtp:
             smtp.send_message(message)
@@ -31,8 +37,31 @@ def send(subject):
         return False
 
 
+def send_phone(text):
+    if not NTFY_TOPIC:
+        return False
+    request = urllib.request.Request(
+        f"https://ntfy.sh/{NTFY_TOPIC}",
+        data=text.encode(),
+        headers={"Title": "Webhook Monitor", "Priority": "high"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            return True
+    except Exception as error:
+        print("could not send phone alert:", type(error).__name__)
+        return False
+
+
+def send(text):
+    """Tries both. One working channel counts as told."""
+    emailed = send_email(text)
+    pushed = send_phone(text)
+    return emailed or pushed
+
+
 def check(name, up, state):
-    """Emails once when a service goes down and once when it comes back."""
+    """Alerts once when a service goes down and once when it comes back."""
     if up:
         state["fails"] = 0
         if state["alerted"] and send(f"RECOVERED: {name} is working again"):
@@ -46,7 +75,7 @@ def check(name, up, state):
 
 def main():
     states = {name: {"fails": 0, "alerted": False} for name in TARGETS}
-    print("watchdog started")
+    print("watchdog started, phone alerts", "on" if NTFY_TOPIC else "off")
     while True:
         for name, url in TARGETS.items():
             check(name, is_up(url), states[name])

@@ -52,3 +52,16 @@ def readyz(request: Request):
     except Exception:
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ready"}
+
+
+@app.get("/workerz")
+def workerz(request: Request):
+    """200 only if the worker reported in during the last 30 seconds."""
+    with request.app.state.pool.connection() as conn:
+        row = conn.execute(
+            "SELECT now() - last_seen < interval '30 seconds' "
+            "FROM heartbeats WHERE name = 'worker'"
+        ).fetchone()
+    if row and row[0]:
+        return {"status": "alive"}
+    return JSONResponse(status_code=503, content={"status": "no recent heartbeat"})
