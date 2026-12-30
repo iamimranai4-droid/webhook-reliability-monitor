@@ -1,3 +1,4 @@
+
 import os
 import smtplib
 import time
@@ -12,6 +13,7 @@ TARGETS = {
 CHECK_EVERY = 10  # seconds
 FAILS_BEFORE_ALERT = 2
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")  # empty = no phone alerts
+HEARTBEAT_URL = os.getenv("HEARTBEAT_URL", "")  # empty = no outside heartbeat
 
 
 def is_up(url):
@@ -73,10 +75,23 @@ def check(name, up, state):
         state["alerted"] = send(f"DOWN: {name} is not answering")
 
 
+def ping_outside():
+    """Tells an outside service that this PC and the watchdog are alive."""
+    if not HEARTBEAT_URL:
+        return
+    try:
+        with urllib.request.urlopen(HEARTBEAT_URL, timeout=10):
+            pass
+    except Exception as error:
+        print("outside heartbeat failed:", type(error).__name__)
+
+
 def main():
     states = {name: {"fails": 0, "alerted": False} for name in TARGETS}
     print("watchdog started, phone alerts", "on" if NTFY_TOPIC else "off")
+    print("outside heartbeat", "on" if HEARTBEAT_URL else "off")
     while True:
+        ping_outside()
         for name, url in TARGETS.items():
             check(name, is_up(url), states[name])
         time.sleep(CHECK_EVERY)

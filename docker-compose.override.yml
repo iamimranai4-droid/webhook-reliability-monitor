@@ -4,6 +4,7 @@ services:
     command: ["python", "-u", "/watchdog/watchdog.py"]
     environment:
       NTFY_TOPIC: ${NTFY_TOPIC}
+      HEARTBEAT_URL: ${HEARTBEAT_URL}
     volumes:
       - ./watchdog:/watchdog:ro
     restart: unless-stopped
