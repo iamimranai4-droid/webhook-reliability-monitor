@@ -14,11 +14,13 @@ background and recovers from failures. It uses a mock downstream service.
 
 ## Setup (Windows cmd)
     copy .env.example .env
-    docker compose up -d --build
+    docker compose up -d --wait db
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\001_init.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\002_attempt_history.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\003_operators.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\004_heartbeat.sql
+    docker compose up -d --build --wait
+    docker compose up -d --build --wait
     python -m venv .venv
     .venv\Scripts\activate
     pip install -r requirements.txt
