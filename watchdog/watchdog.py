@@ -4,6 +4,7 @@ import smtplib
 import time
 import urllib.request
 from email.message import EmailMessage
+from pathlib import Path
 
 TARGETS = {
     "n8n": "http://n8n:5678/healthz",
@@ -12,6 +13,8 @@ TARGETS = {
 }
 CHECK_EVERY = 10  # seconds
 FAILS_BEFORE_ALERT = 2
+BACKUP_DIR = "/backups"
+BACKUP_MAX_AGE_HOURS = 26  # backups run daily, plus 2 hours of slack
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")  # empty = no phone alerts
 HEARTBEAT_URL = os.getenv("HEARTBEAT_URL", "")  # empty = no outside heartbeat
 
@@ -22,6 +25,19 @@ def is_up(url):
             return response.status == 200
     except Exception:  # any failure to answer counts as down
         return False
+
+
+def backup_is_fresh(folder=BACKUP_DIR):
+    """True if a non-empty backup file was written recently enough."""
+    limit = time.time() - BACKUP_MAX_AGE_HOURS * 3600
+    try:
+        for file in Path(folder).glob("wm-*.dump"):
+            info = file.stat()
+            if info.st_size > 0 and info.st_mtime >= limit:
+                return True
+    except OSError:  # a folder we cannot read counts as no backup
+        return False
+    return False
 
 
 def send_email(text):
@@ -62,17 +78,17 @@ def send(text):
     return emailed or pushed
 
 
-def check(name, up, state):
-    """Alerts once when a service goes down and once when it comes back."""
+def check(name, up, state, problem="is not answering"):
+    """Alerts once when something goes wrong and once when it is fine again."""
     if up:
         state["fails"] = 0
         if state["alerted"] and send(f"RECOVERED: {name} is working again"):
             state["alerted"] = False
         return
     state["fails"] += 1
-    print(f"{name} did not answer ({state['fails']})")
+    print(f"{name} check failed ({state['fails']})")
     if state["fails"] >= FAILS_BEFORE_ALERT and not state["alerted"]:
-        state["alerted"] = send(f"DOWN: {name} is not answering")
+        state["alerted"] = send(f"DOWN: {name} {problem}")
 
 
 def ping_outside():
@@ -87,13 +103,17 @@ def ping_outside():
 
 
 def main():
-    states = {name: {"fails": 0, "alerted": False} for name in TARGETS}
+    states = {name: {"fails": 0, "alerted": False} for name in [*TARGETS, "backup"]}
     print("watchdog started, phone alerts", "on" if NTFY_TOPIC else "off")
     print("outside heartbeat", "on" if HEARTBEAT_URL else "off")
     while True:
         ping_outside()
         for name, url in TARGETS.items():
             check(name, is_up(url), states[name])
+        check(
+            "backup", backup_is_fresh(), states["backup"],
+            f"has no new file in the last {BACKUP_MAX_AGE_HOURS} hours",
+        )
         time.sleep(CHECK_EVERY)
 
 
