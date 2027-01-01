@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: webhook
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -43,6 +44,7 @@ services:
     restart: unless-stopped
   downstream:
     build: ./mock_downstream
+    restart: unless-stopped
     environment:
       DB_PATH: /data/downstream.db
     ports:
@@ -51,6 +53,7 @@ services:
       - downstream_data:/data
   n8n:
     image: docker.n8n.io/n8nio/n8n
+    restart: unless-stopped
     ports:
       - "127.0.0.1:5679:5678"
     environment:
@@ -59,6 +62,7 @@ services:
       - n8n_data:/home/node/.n8n
   mailpit:
     image: axllent/mailpit
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8027:8025"
 

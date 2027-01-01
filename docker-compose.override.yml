@@ -8,3 +8,30 @@ services:
     volumes:
       - ./watchdog:/watchdog:ro
     restart: unless-stopped
+  backup:
+    image: postgres:16
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ../webhook-backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    command:
+      - bash
+      - -c
+      - |
+        while true; do
+          file=/backups/wm-$$(date +%Y%m%d-%H%M%S).dump
+          if pg_dump -h db -U webhook -d webhook_monitor -Fc -f "$$file.tmp"; then
+            mv "$$file.tmp" "$$file"
+            echo "backup saved: $$file"
+            find /backups -name 'wm-*.dump' -mtime +7 -delete
+            sleep 86400
+          else
+            rm -f "$$file.tmp"
+            echo "BACKUP FAILED, trying again in 5 minutes"
+            sleep 300
+          fi
+        done
