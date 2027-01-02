@@ -27,6 +27,7 @@ def connect():
 @pytest.fixture
 def db():
     with connect() as conn:
+        conn.execute("SET app.allow_truncate = 'on'")
         conn.execute("TRUNCATE replay_audit, delivery_attempts, webhook_events, operators")
         for name, role, headers in (("alice", "operator", ADMIN), ("bob", "viewer", VIEWER)):
             key_hash = hashlib.sha256(headers["X-API-Key"].encode()).hexdigest()
