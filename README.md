@@ -20,6 +20,7 @@ background and recovers from failures. It uses a mock downstream service.
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\003_operators.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\004_heartbeat.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor < sql\005_append_only.sql
+    docker compose exec -T db psql -U webhook -d webhook_monitor < sql\006_event_age.sql
     docker compose up -d --build --wait
     docker compose up -d --build --wait
     python -m venv .venv
@@ -51,6 +52,7 @@ warn you if the whole PC is off.
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\003_operators.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\004_heartbeat.sql
     docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\005_append_only.sql
+    docker compose exec -T db psql -U webhook -d webhook_monitor_test < sql\006_event_age.sql
     python -m pytest -q
 
 Tests expect the database password `devpass123`.

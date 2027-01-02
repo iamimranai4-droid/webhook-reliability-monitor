@@ -1,3 +1,4 @@
+
 import logging
 import os
 import time
@@ -12,6 +13,8 @@ from app.retry_policy import is_transient_error, retry_delay
 
 DOWNSTREAM_URL = os.getenv("DOWNSTREAM_URL", "http://127.0.0.1:9100/process")
 MAX_ATTEMPTS = 5
+# An event not delivered within this time waits for a person instead.
+MAX_EVENT_AGE_HOURS = int(os.getenv("MAX_EVENT_AGE_HOURS", "24"))
 log = logging.getLogger("worker")
 
 CLAIM = """
@@ -60,11 +63,23 @@ INSERT INTO heartbeats (name, last_seen) VALUES ('worker', now())
 ON CONFLICT (name) DO UPDATE SET last_seen = now()
 """
 
+# Runs before every claim, so an old event is never delivered late by surprise.
+EXPIRE = """
+UPDATE webhook_events
+SET status = 'DEAD_LETTER', next_retry_at = NULL, updated_at = now(),
+    last_error = 'too old: not delivered within ' || %(hours)s::int || ' hours'
+WHERE status IN ('RECEIVED', 'RETRY_SCHEDULED')
+  AND window_started_at < now() - make_interval(hours => %(hours)s::int)
+RETURNING event_id
+"""
+
 
 def claim(conn):
     with conn.transaction():
         for row in conn.execute(REAP).fetchall():
             log.warning("%s: lease expired, now %s", row["event_id"], row["status"])
+        for row in conn.execute(EXPIRE, {"hours": MAX_EVENT_AGE_HOURS}).fetchall():
+            log.warning("%s: too old, now DEAD_LETTER", row["event_id"])
         event = conn.execute(CLAIM).fetchone()
         if event:
             conn.execute(RECORD, (

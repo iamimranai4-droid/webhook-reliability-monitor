@@ -37,7 +37,7 @@ LIMIT %(limit)s
 
 REQUEUE = """
 UPDATE webhook_events
-SET status = 'RETRY_SCHEDULED', next_retry_at = now(), replay_count = replay_count + 1,
+SET status = 'RETRY_SCHEDULED', next_retry_at = now(), window_started_at = now(), replay_count = replay_count + 1,
     attempts_at_replay = attempts, lease_expirations = 0, last_error = NULL,
     updated_at = now()
 WHERE id = %s
